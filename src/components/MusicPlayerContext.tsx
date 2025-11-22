@@ -54,6 +54,10 @@ interface MusicPlayerContextProps {
   // Mini / Full
   isExpanded: boolean;
   setIsExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+
+  // 🔥 NUEVO: Cola normal estilo Spotify
+  normalQueue: number[];
+  setNormalQueue: React.Dispatch<React.SetStateAction<number[]>>;
 }
 
 const MusicPlayerContext = createContext<MusicPlayerContextProps | null>(null);
@@ -73,11 +77,15 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
-  const [repeatMode, setRepeatMode] = useState<"none" | "all" | "one">("none");
+  const [repeatMode, setRepeatMode] =
+    useState<"none" | "all" | "one">("none");
 
-  const [isExpanded, setIsExpanded] = useState(false); // mini por defecto
+  const [isExpanded, setIsExpanded] = useState(false);
 
-  // Track actual seguro
+  // 🔥 Cola normal estilo Spotify
+  const [normalQueue, setNormalQueue] = useState<number[]>([]);
+
+  // Track actual
   const currentTrack =
     currentAlbum !== null &&
     (albums as any)[currentAlbum] &&
@@ -85,7 +93,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
       ? (albums as any)[currentAlbum].tracks[currentTrackIndex]
       : null;
 
-  // Autoplay suave cuando cambia de track
+  // Autoplay suave cuando cambia el track
   useEffect(() => {
     if (!audioRef.current) return;
 
@@ -98,7 +106,7 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [currentTrackIndex, isPlaying, currentTrack]);
 
-  // Volumen + mute global
+  // Volumen + mute
   useEffect(() => {
     if (!audioRef.current) return;
     audioRef.current.volume = muted ? 0 : volume;
@@ -134,6 +142,10 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
         setRepeatMode,
         isExpanded,
         setIsExpanded,
+
+        // Cola normal
+        normalQueue,
+        setNormalQueue,
       }}
     >
       {children}
@@ -144,6 +156,8 @@ export const MusicPlayerProvider = ({ children }: { children: ReactNode }) => {
 export const useMusicPlayer = () => {
   const ctx = useContext(MusicPlayerContext);
   if (!ctx)
-    throw new Error("useMusicPlayer debe usarse dentro de MusicPlayerProvider.");
+    throw new Error(
+      "useMusicPlayer debe usarse dentro de MusicPlayerProvider."
+    );
   return ctx;
 };

@@ -49,18 +49,22 @@ export default function MusicPlayer() {
     setRepeatMode,
     isExpanded,
     setIsExpanded,
+
+    // 🔥 Cola normal estilo Spotify
+    normalQueue,
+    setNormalQueue,
   } = useMusicPlayer();
 
   const pathname = usePathname();
   const router = useRouter();
 
-  // Datos del álbum para la portada (si existe)
   const currentAlbumData =
     currentAlbum !== null ? (albums as any)[currentAlbum] : null;
+
   const coverSrc =
     currentAlbumData && currentAlbumData.cover ? currentAlbumData.cover : null;
 
-  // Helper shuffle puro
+  // === Utility shuffle ===
   const shuffleArray = (arr: number[]) => {
     const a = [...arr];
     for (let i = a.length - 1; i > 0; i--) {
@@ -70,10 +74,21 @@ export default function MusicPlayer() {
     return a;
   };
 
-  // ==========================
-  // LÓGICA PRINCIPAL (useCallback)
-  // ==========================
+  // =========================================================================
+  // 🔥 CREA LA COLA NORMAL DEL ÁLBUM (COMO SPOTIFY)
+  // =========================================================================
+  useEffect(() => {
+    if (currentAlbum === null) return;
 
+    const tracks = (albums as any)[currentAlbum].tracks;
+    const queue = Array.from({ length: tracks.length }, (_, i) => i);
+
+    setNormalQueue(queue);
+  }, [currentAlbum, setNormalQueue]);
+
+  // =========================================================================
+  // PLAY / PAUSE
+  // =========================================================================
   const togglePlay = useCallback(() => {
     if (!audioRef.current) return;
     if (isPlaying) {
@@ -87,11 +102,15 @@ export default function MusicPlayer() {
     }
   }, [audioRef, isPlaying, setIsPlaying]);
 
+  // =========================================================================
+  // 🔥 NEXT TRACK (PRIORIDAD: SHUFFLE → COLA NORMAL)
+  // =========================================================================
   const nextTrack = useCallback(() => {
     if (currentAlbum === null) return;
 
     const tracks = (albums as any)[currentAlbum].tracks;
 
+    // Si está shuffle, usa la cola shuffle
     if (shuffleMode && shuffleQueue.length > 0) {
       const idx = shuffleQueue.indexOf(currentTrackIndex);
       const next = shuffleQueue[idx + 1];
@@ -104,6 +123,7 @@ export default function MusicPlayer() {
         return;
       }
 
+      // Fin de shuffle → regenerarlo
       const newOrder = shuffleArray(
         Array.from({ length: tracks.length }, (_, i) => i)
       );
@@ -115,20 +135,35 @@ export default function MusicPlayer() {
       return;
     }
 
-    setHistory((h) => [...h, currentTrackIndex]);
-    setCurrentTrackIndex((prev) =>
-      prev < tracks.length - 1 ? prev + 1 : prev
-    );
+    // 🎧 Cola normal estilo Spotify
+    const idxInQueue = normalQueue.indexOf(currentTrackIndex);
+    const nextInQueue = normalQueue[idxInQueue + 1];
+
+    if (nextInQueue !== undefined) {
+      setHistory((h) => [...h, currentTrackIndex]);
+      setCurrentTrackIndex(nextInQueue);
+      setIsPlaying(true);
+      return;
+    }
+
+    // Fin del álbum → detener
+    setIsPlaying(false);
   }, [
     currentAlbum,
     currentTrackIndex,
     shuffleMode,
     shuffleQueue,
+    normalQueue,
+    shuffleArray,
     setHistory,
     setCurrentTrackIndex,
     setIsPlaying,
+    setShuffleQueue,
   ]);
 
+  // =========================================================================
+  // 🔥 PREV TRACK (USA LA COLA NORMAL)
+  // =========================================================================
   const prevTrack = useCallback(() => {
     if (history.length > 0) {
       const last = history[history.length - 1];
@@ -138,11 +173,29 @@ export default function MusicPlayer() {
       return;
     }
 
-    setCurrentTrackIndex((prev) => Math.max(prev - 1, 0));
-  }, [history, setHistory, setCurrentTrackIndex, setIsPlaying]);
+    const idxInQueue = normalQueue.indexOf(currentTrackIndex);
+    const prevInQueue = normalQueue[idxInQueue - 1];
 
+    if (prevInQueue !== undefined) {
+      setCurrentTrackIndex(prevInQueue);
+      setIsPlaying(true);
+      return;
+    }
+  }, [
+    history,
+    normalQueue,
+    currentTrackIndex,
+    setHistory,
+    setCurrentTrackIndex,
+    setIsPlaying,
+  ]);
+
+  // =========================================================================
+  // SHUFFLE
+  // =========================================================================
   const toggleShuffle = useCallback(() => {
     if (currentAlbum === null) return;
+
     const tracks = (albums as any)[currentAlbum].tracks.length;
 
     if (!shuffleMode) {
@@ -174,12 +227,18 @@ export default function MusicPlayer() {
     setShuffleMode,
   ]);
 
+  // =========================================================================
+  // REPEAT
+  // =========================================================================
   const toggleRepeat = useCallback(() => {
     setRepeatMode((prev) =>
       prev === "none" ? "all" : prev === "all" ? "one" : "none"
     );
   }, [setRepeatMode]);
 
+  // =========================================================================
+  // TIEMPO / CARGA / FIN
+  // =========================================================================
   const handleTimeUpdate = useCallback(() => {
     if (audioRef.current) setProgress(audioRef.current.currentTime);
   }, [audioRef, setProgress]);
@@ -205,16 +264,21 @@ export default function MusicPlayer() {
     }
 
     if (repeatMode === "all") {
-      if (currentTrackIndex < tracks.length - 1) {
-        nextTrack();
+      const idx = normalQueue.indexOf(currentTrackIndex);
+      const nextInQueue = normalQueue[idx + 1];
+
+      if (nextInQueue !== undefined) {
+        setCurrentTrackIndex(nextInQueue);
+        setIsPlaying(true);
       } else {
         setCurrentTrackIndex(0);
         setIsPlaying(true);
       }
+
       return;
     }
 
-    setIsPlaying(false);
+    nextTrack();
   }, [
     audioRef,
     currentAlbum,
@@ -222,11 +286,15 @@ export default function MusicPlayer() {
     shuffleMode,
     shuffleQueue,
     repeatMode,
+    normalQueue,
     nextTrack,
     setCurrentTrackIndex,
     setIsPlaying,
   ]);
 
+  // =========================================================================
+  // UI HELPERS
+  // =========================================================================
   const formatTime = (sec: number) => {
     if (!sec || isNaN(sec)) return "0:00";
     const m = Math.floor(sec / 60);
@@ -237,7 +305,6 @@ export default function MusicPlayer() {
   const progressPct =
     duration && !isNaN(duration) ? (progress / duration) * 100 : 0;
 
-  // 🔗 Ir a la discografía al álbum actual
   const goToCurrentAlbum = useCallback(() => {
     if (currentAlbum === null) {
       router.push("/discografia");
@@ -246,66 +313,55 @@ export default function MusicPlayer() {
     router.push(`/discografia#album-${currentAlbum}`);
   }, [router, currentAlbum]);
 
-  // ==========================
-  // AUTO-MINI POR RUTA
-  // ==========================
   useEffect(() => {
     setIsExpanded(false);
   }, [pathname, setIsExpanded]);
 
-  // ==========================
-  // ATAJOS DE TECLADO
-  // ==========================
+  // =========================================================================
+  // ATAJOS TECLADO (igual)
+  // =========================================================================
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      // Play / Pause (Space)
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
         return;
       }
 
-      // Next Track (Shift + ArrowRight)
       if (e.shiftKey && e.code === "ArrowRight") {
         e.preventDefault();
         nextTrack();
         return;
       }
 
-      // Prev Track (Shift + ArrowLeft)
       if (e.shiftKey && e.code === "ArrowLeft") {
         e.preventDefault();
         prevTrack();
         return;
       }
 
-      // Volume Up (ArrowUp)
       if (e.code === "ArrowUp") {
         e.preventDefault();
         setVolume((v) => Math.min(1, v + 0.05));
         return;
       }
 
-      // Volume Down (ArrowDown)
       if (e.code === "ArrowDown") {
         e.preventDefault();
         setVolume((v) => Math.max(0, v - 0.05));
         return;
       }
 
-      // Mute (M)
       if (e.key.toLowerCase() === "m") {
         setMuted((m) => !m);
         return;
       }
 
-      // Expand (E)
       if (e.key.toLowerCase() === "e") {
         setIsExpanded(true);
         return;
       }
 
-      // Collapse (Escape)
       if (e.code === "Escape") {
         setIsExpanded(false);
         return;
@@ -318,10 +374,9 @@ export default function MusicPlayer() {
 
   if (!currentTrack) return null;
 
-  // ==========================
-  // RENDER
-  // ==========================
-
+  // =========================================================================
+  // UI COMPLETA (SIN TOCAR NADA)
+  // =========================================================================
   return (
     <div
       className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-50 w-[95%] ${
@@ -335,10 +390,9 @@ export default function MusicPlayer() {
             : "music-player bg-zinc-900/90 backdrop-blur-xl border border-zinc-700 px-3 py-2 rounded-2xl shadow-2xl flex items-center gap-3"
         }
       >
-        {/* ============= MINI PLAYER ============= */}
+        {/* MINI PLAYER */}
         {!isExpanded && (
           <div className="flex items-center gap-3 w-full">
-            {/* Portada clickable → discografía */}
             <button
               type="button"
               onClick={goToCurrentAlbum}
@@ -357,7 +411,6 @@ export default function MusicPlayer() {
               )}
             </button>
 
-            {/* Info + mini barra (click → expand) */}
             <button
               onClick={() => setIsExpanded(true)}
               className="flex-1 flex flex-col items-start text-left gap-1 overflow-hidden"
@@ -377,7 +430,6 @@ export default function MusicPlayer() {
               </div>
             </button>
 
-            {/* Play/Pause */}
             <button
               onClick={togglePlay}
               className="p-2 bg-red-600 rounded-full shadow hover:bg-red-700 transition shrink-0"
@@ -385,7 +437,6 @@ export default function MusicPlayer() {
               {isPlaying ? <Pause size={18} /> : <Play size={18} />}
             </button>
 
-            {/* Expandir */}
             <button
               onClick={() => setIsExpanded(true)}
               className="text-zinc-300 hover:text-white transition shrink-0"
@@ -395,10 +446,9 @@ export default function MusicPlayer() {
           </div>
         )}
 
-        {/* ============= FULL PLAYER ============= */}
+        {/* FULL PLAYER */}
         {isExpanded && (
           <>
-            {/* Header: título + colapsar */}
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-xl font-semibold text-white tracking-wide truncate">
                 {currentTrack.title}
@@ -411,7 +461,6 @@ export default function MusicPlayer() {
               </button>
             </div>
 
-            {/* Progreso */}
             <div className="flex items-center gap-4 h-8 px-4">
               <span className="text-xs sm:text-sm text-zinc-400 w-16 text-right">
                 {formatTime(progress)}
@@ -442,9 +491,7 @@ export default function MusicPlayer() {
               </span>
             </div>
 
-            {/* Controles */}
             <div className="flex justify-center items-center h-16 gap-10">
-              {/* Shuffle */}
               <button
                 onClick={toggleShuffle}
                 className={`transition ${
@@ -456,7 +503,6 @@ export default function MusicPlayer() {
                 <Shuffle size={24} />
               </button>
 
-              {/* Central controls */}
               <div className="flex items-center gap-8">
                 <button
                   onClick={prevTrack}
@@ -480,7 +526,6 @@ export default function MusicPlayer() {
                 </button>
               </div>
 
-              {/* Repeat */}
               <button
                 onClick={toggleRepeat}
                 className={`relative transition ${
@@ -498,7 +543,6 @@ export default function MusicPlayer() {
               </button>
             </div>
 
-            {/* Volumen + mute */}
             <div className="flex items-center gap-4 h-10 px-6">
               <button
                 onClick={() => setMuted(!muted)}
@@ -528,7 +572,7 @@ export default function MusicPlayer() {
         )}
       </div>
 
-      {/* Audio único compartido */}
+      {/* Audio */}
       <audio
         ref={audioRef}
         src={currentTrack.src}
@@ -539,4 +583,3 @@ export default function MusicPlayer() {
     </div>
   );
 }
-
